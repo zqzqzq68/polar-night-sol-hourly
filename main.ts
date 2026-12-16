@@ -83,7 +83,11 @@ class SymbolMemory {
   fastEma = 0;
   slowEma = 0;
 
-  constructor(readonly meta: HelloSymbol) {}
+  readonly meta: HelloSymbol;
+
+  constructor(meta: HelloSymbol) {
+    this.meta = meta;
+  }
 
   observe(closeUnits: bigint): void {
     const price = Number(closeUnits) / 10 ** this.meta.price_scale;
@@ -256,7 +260,10 @@ class PolarNight {
   private lastRebalanceSeq = -100;
   private cooledUntil = new Map<string, number>(); // symbol -> seq when a stop-lossed name may return
 
-  constructor(private hello: Hello) {
+  private hello: Hello;
+
+  constructor(hello: Hello) {
+    this.hello = hello;
     this.warmupBars = hello.warmup_bars ?? 0;
     for (const meta of hello.symbols) this.memories.set(meta.symbol, new SymbolMemory(meta));
     this.book.cash = BigInt(hello.capital.quote_units);
