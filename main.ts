@@ -66,11 +66,11 @@ type Order =
 const SLIPPAGE_CAP_BPS = 90; // generous enough to fill, tight enough to refuse a gap
 const MAX_LEADERS = 4; // concentration: at most four names carry the book
 const WEIGHT_CEILING = 0.24; // stay a shade under the 25% per-symbol cap
-const REBALANCE_EVERY = 4; // bars between scheduled rebalances
-const DRIFT_BAND = 0.025; // ignore weight drift under 2.5% of equity
-const STOP_LOSS = -0.045; // cut a position down 4.5% from its entry cost
+const REBALANCE_EVERY = 8; // bars between scheduled rebalances
+const DRIFT_BAND = 0.04; // ignore weight drift under 4% of equity
+const STOP_LOSS = -0.035; // cut a position down 3.5% from its entry cost
 const TRAIL_ARM = 0.07; // once up 7%, a fading 6h trend halves the position
-const MIN_TRADE_FRACTION = 0.004; // never bother with trades under 0.4% of equity
+const MIN_TRADE_FRACTION = 0.01; // never bother with trades under 1% of equity
 const FIRST_TRADE_BAR = 2; // need a couple of closes before any signal exists
 
 // ---------------------------------------------------------------------------
@@ -189,12 +189,12 @@ function median(values: number[]): number {
 // there. The floor keeps a small stake in the leaders so a sharp reversal is
 // not watched entirely from the sidelines.
 function exposureFor(medianReturn12: number): number {
-  if (medianReturn12 > 0.008) return 0.96;
-  if (medianReturn12 > 0.002) return 0.88;
-  if (medianReturn12 > -0.002) return 0.72;
-  if (medianReturn12 > -0.008) return 0.45;
-  if (medianReturn12 > -0.02) return 0.24;
-  return 0.12;
+  if (medianReturn12 > 0.008) return 0.92;
+  if (medianReturn12 > 0.002) return 0.8;
+  if (medianReturn12 > -0.002) return 0.55;
+  if (medianReturn12 > -0.008) return 0.3;
+  if (medianReturn12 > -0.02) return 0.15;
+  return 0.06;
 }
 
 // ---------------------------------------------------------------------------
@@ -211,14 +211,30 @@ function desiredWeights(
   exposure: number,
 ): Map<string, number> {
   const weights = new Map<string, number>();
-  const qualified = ranked.filter((r) => r.score > 0 && (r.memory.returnOver(6) ?? -1) > 0);
-  const picks = (qualified.length > 0 ? qualified : ranked.slice(0, 2)).slice(0, MAX_LEADERS);
+  const qualified = ranked.filter(
+    (r) =>
+      r.score > 0.25 &&
+      (r.memory.returnOver(6) ?? -1) > 0.002 &&
+      (r.memory.returnOver(12) ?? -1) > 0 &&
+      r.memory.fastEma > r.memory.slowEma,
+  );
+  // With no qualified leader, keep only a small probe stake in the two
+  // least-bad names: enough activity to clear the minimum-trades bar and to
+  // notice a reversal, small enough that cash does the defensive work.
+  const probing = qualified.length === 0;
+  const picks = (probing ? ranked.slice(0, 2) : qualified).slice(0, MAX_LEADERS);
   if (picks.length === 0 || exposure <= 0) return weights;
+  if (probing) exposure = Math.min(exposure, 0.08);
 
   const raw = picks.map((pick) => {
     const strength = Math.max(pick.score, 0.05);
     return strength / (pick.memory.volatility() + 0.004);
   });
+  // A violent name earns a smaller ceiling than a calm one: at 1% hourly
+  // volatility the cap halves, so one memecoin cannot dominate the loss.
+  const ceilings = picks.map((pick) =>
+    Math.min(WEIGHT_CEILING, WEIGHT_CEILING * (0.005 / Math.max(pick.memory.volatility(), 0.005))),
+  );
   const rawTotal = raw.reduce((a, b) => a + b, 0);
   let remaining = exposure;
   const open = new Set(picks.map((_, i) => i));
@@ -229,9 +245,9 @@ function desiredWeights(
     let pinnedAny = false;
     for (const i of [...open]) {
       const share = (remaining * raw[i]!) / openRaw;
-      if (share >= WEIGHT_CEILING) {
-        weights.set(picks[i]!.symbol, WEIGHT_CEILING);
-        remaining -= WEIGHT_CEILING;
+      if (share >= ceilings[i]!) {
+        weights.set(picks[i]!.symbol, ceilings[i]!);
+        remaining -= ceilings[i]!;
         open.delete(i);
         pinnedAny = true;
       }

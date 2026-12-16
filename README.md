@@ -7,7 +7,7 @@
 A defensive cross-sectional momentum bot for hourly Solana bars. It ranks
 every symbol by horizon-blended return per unit of volatility, holds at most
 four leaders while the median symbol is not falling, steps mostly into cash
-in a sliding tape, and cuts any position down 4.5% from its entry cost.
+in a sliding tape, and cuts any position down 3.5% from its entry cost.
 
 ## Run it
 
